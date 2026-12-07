@@ -23,7 +23,8 @@
 > 可以完整复现。
 
 ```
-python app_pce.py                 # 图形界面
+python app_pce.py                 # 图形界面（原生控件）
+python ui_psg.py                  # HUD 界面（全手绘）
 python render_midi.py song.mid    # 离线 MIDI → WAV
 ```
 
@@ -59,6 +60,7 @@ python render_midi.py song.mid    # 离线 MIDI → WAV
 | **实时余量** | 单芯片约 84 倍实时；4 芯片全链路约 30 倍 |
 | **EXE** | 单文件 24.6 MB，无需安装、无需 Python |
 | **界面语言** | 中文 / English，运行时可切换 |
+| **两套界面** | 经典控件界面，以及手绘 HUD（钢琴卷帘 / 机架 / 示波器 / 频谱） |
 
 ---
 
@@ -67,7 +69,8 @@ python render_midi.py song.mid    # 离线 MIDI → WAV
 ### 现成 EXE
 
 ```
-PCEPSG-RT.exe
+PCEPSG-RT.exe     # 经典控件界面
+PCEPSG-HUD.exe    # 手绘 HUD（钢琴卷帘 + 示波器 + 波表视图）
 ```
 
 选一个 MIDI、选芯片数，点播放。设置会存在 EXE 旁边的 `player_pce.json`。
@@ -89,8 +92,9 @@ python app_pce.py
 
 ```powershell
 python -m pip install pyinstaller
-.\build_exe.ps1            # 窗口版
-.\build_exe.ps1 -Console   # 带控制台，排错用
+.\build_exe.ps1              # 经典界面   -> PCEPSG-RT.exe
+.\build_exe.ps1 -Hud         # 手绘 HUD  -> PCEPSG-HUD.exe
+.\build_exe.ps1 -Console     # 带控制台，排错用
 ```
 
 ### 重编原生核心（可选）
@@ -275,6 +279,7 @@ MIDI ── parse_smf ──► 事件表（秒）
 | 文件 | 作用 |
 |---|---|
 | `app_pce.py` | tkinter 图形界面（中/英）、`--selfcheck`、`--play` |
+| `ui_psg.py` | Canvas HUD：钢琴卷帘、机架、示波器、频谱、波表视图 |
 | `pcepsg_session.py` | 组装机架 + 驱动 + 引擎 + 声卡；GUI 与导出共用 |
 | `psg_sched.py` | 寄存器写入队列、采样级渲染器、重采样、生产者线程 |
 | `psg_driver.py` | 6N 声部分配、软件 ADSR、鼓路由 |
@@ -286,6 +291,7 @@ MIDI ── parse_smf ──► 事件表（秒）
 | `ref/c6280.cpp` | MAME 参考实现（BSD-3），不参与编译 |
 | `tool/selftest.py` | 10 组自检 |
 | `tool/gui_smoke.py` | 无人值守跑一遍 GUI（播放/暂停/跳转/语言） |
+| `fonts/` | Cubic 11（OFL）—— HUD 用的点阵字体 |
 | `build_core.ps1` / `build_exe.ps1` | 编 DLL / 打包 EXE |
 
 ## 命令行
@@ -300,6 +306,44 @@ python app_pce.py [--lang zh|en] [--selfcheck]
 ```
 
 `--gain 0`（默认）会把离线渲染自动归一到 −1 dBFS；想固定电平就传具体数值。
+
+## HUD 界面
+
+同一套引擎的第二种外壳，全部手绘在 Canvas 上：钢琴卷帘、按芯片分行的通道机架、
+示波器、频谱，以及波表 / 声部 / 寄存器三块实时监视。配色取自主机自己的系统层——
+CD-ROM² 开机画面那套深蓝黑底、白字、系统黄与浅蓝，外加 NEC 红。
+
+它的视觉层出身自作者的 OPNA 播放器：布局语言、DOS 调色板 + CRT 扫描线的画法、
+钢琴卷帘与示波器/频谱的绘制方式，都来自
+[OPNA-MIDI-Realtime](https://github.com/EriczjrWinter/OPNA-MIDI-Realtime) 里的
+`ui_visualizer.py`（MIT，© 2026 NECOPN-RT contributors）；机架、波表视图和
+声部/寄存器表则是按 6N 通道和 32 步波表重写的。
+
+```powershell
+PCEPSG-HUD.exe                      # 成品，或者：
+python ui_psg.py                    # 再选 MIDI
+python ui_psg.py song.mid --auto-play
+```
+
+带文件启动只加载、不播放，按 **PLAY** 才开始；想让它在加载后直接播就加 `--auto-play`。
+
+![HUD](docs/screenshot_hud.png)
+
+左边是滚动钢琴卷帘（按 MIDI 通道上色，点击跳转，滚轮缩放）。右边从上到下是机架
+——每颗芯片一行、每个通道一格，显示正在发声的音名和电平条——然后是示波器、频谱，
+以及三个页签：
+
+| 页签 | 内容 |
+|---|---|
+| `WAVE` | 每个正在发声的声部各自的 32 步波表实况，一格一个 |
+| `VOICES` | 声部表：芯片.通道、MIDI 通道、音名、音色、包络相位、电平 |
+| `REGS` | 每个声部的解码寄存器：12-bit 分频、音量、左右平衡、使能、噪声频率 |
+
+快捷键：`space` 播放/暂停，`Esc` 停止，`←`/`→` 前后 5 秒，`l` 循环，`c` CRT。
+
+4 芯片 ÷16 时，UI 约占单核 21%（30 fps），音频引擎另占约 5%；连续跑 15 秒
+underrun 仍为 0。开销大头是 CRT 底纹：扫描线只在 10–15 fps 重建、播放头 15 fps
+移动、底纹间隔 4px——这三条合起来把它压在 21% 左右。
 
 ## 常见问题
 
@@ -351,6 +395,7 @@ PCEPSG-RT.exe --selfcheck      # 冻结包诊断
 - **MAME** `src/devices/sound/c6280.cpp` —— Charles MacDonald 的 Hudson PSG
   模拟器，这颗芯片到底怎么行为的权威依据
 - 实时引擎的架构脱胎于作者的 **OPM 实时播放器**
+- HUD 界面改编自作者的 [**OPNA-MIDI-Realtime**](https://github.com/EriczjrWinter/OPNA-MIDI-Realtime) 的可视化层（MIT）
 - [w64devkit](https://github.com/skeeto/w64devkit) —— 编译 `pcepsg.dll` 用的
   Windows gcc 工具链
 - Hudson Soft / NEC 的原版硬件——本仓库不包含任何来自主机的代码或数据

@@ -88,9 +88,10 @@ class PsgRenderer:
     MAX_CHUNK = 4096
 
     def __init__(self, core, driver=None, events=(), total_sec: float = 0.0,
-                 tail: float = 1.5):
+                 tail: float = 1.5, tap=None):
         self.core = core
         self.driver = driver
+        self.tap = tap                  # 可选：UiTap，拿到最近一块芯片输出做示波器
         self.sr = core.sample_rate()
         self.total_frames = int(round((total_sec + tail) * self.sr))
 
@@ -159,7 +160,10 @@ class PsgRenderer:
 
     def _chunk(self, n: int) -> np.ndarray:
         self.core.generate_into(n, self._buf)
-        return np.frombuffer(self._buf, dtype="<i2", count=2 * n).reshape(n, 2)
+        blk = np.frombuffer(self._buf, dtype="<i2", count=2 * n).reshape(n, 2)
+        if self.tap is not None:
+            self.tap.push(blk)
+        return blk
 
     # -- 对外 --
     def render(self, n: int) -> np.ndarray:

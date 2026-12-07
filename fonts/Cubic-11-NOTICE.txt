@@ -1,0 +1,4 @@
+Cubic 11 (俐方體11號)
+Source: https://github.com/ACh-K/Cubic-11
+File: fonts/Cubic_11.ttf
+License: SIL Open Font License 1.1 (fonts/Cubic-11-OFL.txt)

@@ -89,16 +89,13 @@ def parse_smf(data: bytes, debug: bool = False) -> Tuple[List[Event], int, int]:
                 if i + ln > end:
                     raise ValueError(f"track {track_i}: 元事件 payload 越界")
                 
-                # 【修复 2】兼容 FF 51 04，并加入合理性检查
                 if meta == 0x51 and ln >= 3:
                     payload = data[i:i + 3]
                     usec = (payload[0] << 16) | (payload[1] << 8) | payload[2]
-                    # 合法 BPM 限制 (20 ~ 500 BPM)
-                    if 120000 <= usec <= 3000000:
+                    if usec > 0:
                         tempo_map.append((tick, usec))
-                    else:
-                        if debug:
-                            print(f"[SMF] ⚠️ 忽略异常 Tempo: {payload.hex()}")
+                    elif debug:
+                        print(f"[SMF] ⚠️ 忽略非法 Tempo: {payload.hex()}")
                 
                 i += ln
                 n_meta += 1
@@ -152,19 +149,32 @@ def parse_smf(data: bytes, debug: bool = False) -> Tuple[List[Event], int, int]:
 
     if not tempo_map:
         tempo_map = [(0, 500000)]
-    tempo_map.sort()
+    tempo_map.sort(key=lambda e: e[0])
+    merged = []
+    for t, us in tempo_map:
+        if merged and merged[-1][0] == t:
+            merged[-1] = (t, us)      # same tick: last writer wins
+        else:
+            merged.append((t, us))
+    tempo_map = merged
     if tempo_map[0][0] > 0:
         tempo_map.insert(0, (0, 500000))
 
     def tick_to_sec(t: int) -> float:
         sec = 0.0
         last_tick, last_tempo = tempo_map[0]
+        if last_tempo <= 0:
+            last_tempo = 500000
         for idx in range(1, len(tempo_map)):
             mt, mtempo = tempo_map[idx]
             if mt >= t:
                 break
+            if mtempo <= 0:
+                mtempo = 500000
             sec += (mt - last_tick) * last_tempo / 1e6 / tpq
             last_tick, last_tempo = mt, mtempo
+        if last_tempo <= 0:
+            last_tempo = 500000
         sec += (t - last_tick) * last_tempo / 1e6 / tpq
         return sec
 

@@ -25,7 +25,8 @@ and [NOTICE.md](NOTICE.md).
 > is fully reproducible with `build_exe.ps1`.
 
 ```
-python app_pce.py                 # GUI
+python app_pce.py                 # GUI (native widgets)
+python ui_psg.py                  # HUD (canvas) GUI
 python render_midi.py song.mid    # offline MIDI → WAV
 ```
 
@@ -63,6 +64,7 @@ and much cheaper to emulate.
 | **Realtime headroom** | one chip ≈ 84× realtime; 4-chip full pipeline ≈ 30× |
 | **EXE** | single file, 24.6 MB, no installer, no Python |
 | **UI languages** | Chinese / English, switchable at runtime |
+| **Front-ends** | classic widget GUI, and a canvas HUD with piano roll / rack / scope / spectrum |
 
 ---
 
@@ -71,7 +73,8 @@ and much cheaper to emulate.
 ### Prebuilt EXE
 
 ```
-PCEPSG-RT.exe
+PCEPSG-RT.exe     # classic widget GUI
+PCEPSG-HUD.exe    # canvas HUD (piano roll + scope + wavetable view)
 ```
 
 Pick a MIDI file, choose a chip count, press Play. Settings persist in
@@ -95,8 +98,9 @@ compiler needed** to run or to build the EXE.
 
 ```powershell
 python -m pip install pyinstaller
-.\build_exe.ps1            # windowed
-.\build_exe.ps1 -Console   # with a console, for troubleshooting
+.\build_exe.ps1              # classic GUI  -> PCEPSG-RT.exe
+.\build_exe.ps1 -Hud         # canvas HUD   -> PCEPSG-HUD.exe
+.\build_exe.ps1 -Console     # with a console, for troubleshooting
 ```
 
 ### Rebuild the native core (optional)
@@ -298,6 +302,7 @@ frozen build underran four times in four seconds; at 8 blocks it stays at zero.
 | File | Role |
 |---|---|
 | `app_pce.py` | tkinter GUI (zh/en), `--selfcheck`, `--play` |
+| `ui_psg.py` | canvas HUD: piano roll, rack, scope, spectrum, wavetable view |
 | `pcepsg_session.py` | assembles rack + driver + engine + sound card; shared by GUI and export |
 | `psg_sched.py` | register-write queue, sample-accurate renderer, resampler, producer thread |
 | `psg_driver.py` | 6N voice allocation, software ADSR, drum routing |
@@ -309,6 +314,7 @@ frozen build underran four times in four seconds; at 8 blocks it stays at zero.
 | `ref/c6280.cpp` | MAME reference implementation (BSD-3), not built |
 | `tool/selftest.py` | 10 self-test groups |
 | `tool/gui_smoke.py` | unattended GUI pass (play / pause / seek / language) |
+| `fonts/` | Cubic 11 (OFL) — the bitmap font used by the HUD |
 | `build_core.ps1` / `build_exe.ps1` | build the DLL / the EXE |
 
 ## CLI reference
@@ -324,6 +330,50 @@ python app_pce.py [--lang zh|en] [--selfcheck]
 
 `--gain 0` (default) auto-normalises the offline render to −1 dBFS; pass an
 explicit value to keep a fixed level.
+
+## HUD view
+
+A second front-end for the same engine, drawn entirely on a canvas — piano roll,
+per-chip channel rack, oscilloscope, spectrum, and live wavetable / voice /
+register monitors. The palette is lifted from the console's own system layer:
+the CD-ROM² boot screen's deep navy, white, system yellow and light blue.
+
+It started life as the visualizer from the author's OPNA player: the layout
+language, the DOS-palette + CRT treatment, and the canvas piano roll / scope /
+spectrum panels all come from `ui_visualizer.py` in
+[OPNA-MIDI-Realtime](https://github.com/EriczjrWinter/OPNA-MIDI-Realtime) (MIT).
+The rack, the wavetable view and the voice/register tables are rebuilt for 6N
+channels and a 32-step PSG.
+
+```powershell
+PCEPSG-HUD.exe                      # prebuilt, or:
+python ui_psg.py                    # then pick a MIDI
+python ui_psg.py song.mid --auto-play
+```
+
+Opening a file only loads it — playback starts when you press **PLAY**.
+`--auto-play` skips that if you want it to start immediately.
+
+![HUD](docs/screenshot_hud.png)
+
+Left is a scrolling piano roll (notes coloured by MIDI channel, click to seek,
+wheel to zoom). Right, top to bottom: the rack — one row per chip, one cell per
+channel, with the sounding note and a level bar — then the scope, the spectrum,
+and three tabs:
+
+| Tab | Shows |
+|---|---|
+| `WAVE` | the live 32-step wavetable of every sounding voice, one tile each |
+| `VOICES` | voice table: chip.channel, MIDI channel, note, instrument, envelope phase, level |
+| `REGS` | decoded registers per voice: 12-bit divider, volume, L/R balance, enable, noise frequency |
+
+Keys: `space` play/pause, `Esc` stop, `←`/`→` seek ±5 s, `l` loop, `c` CRT.
+
+With 4 chips at ÷16 the UI costs about 21 % of one core at 30 fps, on top of the
+~5 % the audio engine needs; the audio thread stayed at 0 underruns over a
+15-second run. The CRT raster is the expensive part: the scanlines are only
+rebuilt at 10–15 fps, the playhead moves at 15 fps, and the raster is spaced
+every 4 px — those three together are what keep it at ~21 %.
 
 ## FAQ
 
@@ -383,6 +433,8 @@ in [NOTICE.md](NOTICE.md):
 - **MAME** `src/devices/sound/c6280.cpp` — Charles MacDonald's Hudson PSG emulator,
   the authority on how this chip actually behaves
 - The realtime engine architecture grew out of the author's **OPM Realtime Player**
+- The HUD is adapted from the visualizer in the author's
+  [**OPNA-MIDI-Realtime**](https://github.com/EriczjrWinter/OPNA-MIDI-Realtime) (MIT)
 - [w64devkit](https://github.com/skeeto/w64devkit) — the Windows gcc toolchain used
   to build `pcepsg.dll`
 - Hudson Soft / NEC for the original hardware — no code or data from the consoles
